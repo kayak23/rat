@@ -1,11 +1,19 @@
 use std::env::args;
-use std::fs;
-use std::io;
+use std::fmt::Write;
+use std::fs::read_to_string;
 use std::io::Error;
+use std::io::ErrorKind;
 use std::result;
 
+type Op = fn(&mut Vec<String>);
+const OPS: [(char, Op); 3] = [
+    ('s', remove_empty_lines),
+    ('n', add_line_numbers),
+    ('E', add_line_ends),
+];
+
 fn input_error(message: &str) -> Error {
-    return Error::new(io::ErrorKind::InvalidInput, message);
+    return Error::new(ErrorKind::InvalidInput, message);
 }
 
 fn parse_args_to_array(mut args: Vec<String>) -> Result<Vec<String>, Error> {
@@ -17,70 +25,54 @@ fn parse_args_to_array(mut args: Vec<String>) -> Result<Vec<String>, Error> {
     return Ok(args);
 }
 
-fn get_files_from_input(parsed_input: &Vec<String>) -> Vec<String> {
-    let mut files: Vec<String> = Vec::new();
-    for token in parsed_input {
-        match token.chars().next() {
-            Some('-') => continue,
-            Some(_) => files.push(token.to_string()),
-            None => continue,
-        }
-    }
-    return files;
-}
-
-fn get_args_from_input(parsed_input: &Vec<String>, file_names: &Vec<String>) -> Vec<String> {
-    return parsed_input
-        .into_iter()
-        .filter(|token| !file_names.contains(token))
-        .cloned()
-        .collect();
-}
-
 /* We could implement a buffered reader for large files but that's not what rat is meant to be used for */
 fn concatenate(file_names: &Vec<String>) -> Result<String, Error> {
-    let concatenated_files: String = file_names
+    return Ok(file_names
         .iter()
-        .map(|file_name| fs::read_to_string(file_name))
+        .map(|file_name| read_to_string(file_name))
         .collect::<Result<Vec<String>, _>>()?
-        .join("");
-    return Ok(concatenated_files);
+        .join(""));
 }
 
+// no additional mem usage
 fn add_line_numbers(lines: &mut Vec<String>) {
-    *lines = lines
-        .iter()
+    let mut line_num = String::new();
+    lines
+        .iter_mut() // iterates through &mut T
         .enumerate()
-        .map(|(i, line)| (i + 1).to_string() + ": " + line)
-        .collect();
+        .for_each(|(i, line)| {
+            line_num.clear();
+            write!(line_num, "{}: ", i + 1).unwrap();
+            line.insert_str(0, &line_num);
+        });
 }
 
 fn add_line_ends(lines: &mut Vec<String>) {
-    *lines = lines.iter().map(|line| line.to_owned() + "$").collect();
+    lines.iter_mut().for_each(|line| line.push('$'));
 }
 
 fn remove_empty_lines(lines: &mut Vec<String>) {
-    *lines = lines
-        .iter()
-        .filter(|line| *line != "")
-        .map(|line| line.to_owned())
-        .collect();
+    lines.retain(|line| !line.is_empty());
 }
 
-fn apply_args(concatenated_files: &String, args: &Vec<String>) -> Result<String, Error> {
+fn apply_args(concatenated_files: String, args: Vec<String>) -> Result<String, Error> {
     let mut lines: Vec<String> = concatenated_files.lines().map(String::from).collect();
-    for arg in args {
-        // skip one because all arg String begin with '-'
-        for char in arg.chars().skip(1) {
-            match char {
-                's' => remove_empty_lines(&mut lines),
-                'n' => add_line_numbers(&mut lines),
-                'E' => add_line_ends(&mut lines),
-                _ => return Err(input_error("Error: invalid parameters")),
-            }
-        }
-    }
+    let flags: Vec<char> = args
+        .iter()
+        .flat_map(|arg| arg.strip_prefix('-'))
+        .flat_map(|arg| arg.chars())
+        .collect();
+    OPS.iter()
+        .filter(|(key, _)| flags.contains(key))
+        .for_each(|(_, op)| op(&mut lines));
     return Ok(lines.join("\n"));
+}
+
+// all args begin with a '-', everything else must be a file
+fn get_files_and_args(parsed_input: Vec<String>) -> (Vec<String>, Vec<String>) {
+    return parsed_input
+        .into_iter()
+        .partition(|token| token.chars().next().unwrap() != '-');
 }
 
 fn main() -> result::Result<(), Error> {
@@ -88,18 +80,15 @@ fn main() -> result::Result<(), Error> {
     let parsed_input = parse_args_to_array(args().collect())?;
 
     // find files and arg tokens
-    let file_names: Vec<String> = get_files_from_input(&parsed_input);
-
-    // collect cmdline args for rat
-    let args: Vec<String> = get_args_from_input(&parsed_input, &file_names);
+    let (file_names, args) = get_files_and_args(parsed_input);
 
     // concatenate contents
-    let concatenated_files: String = concatenate(&file_names)?;
+    let concatenated_files = concatenate(&file_names)?;
 
     // apply arg modifiers
-    let final_string = apply_args(&concatenated_files, &args)?;
+    let final_string = apply_args(concatenated_files, args)?;
 
-    // print
+    // print()
     println!("{final_string}");
 
     return Ok(());
