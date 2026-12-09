@@ -4,27 +4,13 @@ use std::io;
 use std::io::Error;
 use std::result;
 
-macro_rules! param_error {
-    () => {
-        Err(Error::new(
-            io::ErrorKind::InvalidInput,
-            "Error: invalid parameters",
-        ))
-    };
-}
-
-macro_rules! usage_error {
-    () => {
-        Err(Error::new(
-            io::ErrorKind::InvalidInput,
-            "Usage: rat <PARAMS> [FILE]",
-        ))
-    };
+fn input_error(message: &str) -> Error {
+    return Error::new(io::ErrorKind::InvalidInput, message);
 }
 
 fn parse_args_to_array(mut args: Vec<String>) -> Result<Vec<String>, Error> {
     if args.len() <= 1 {
-        return usage_error!();
+        return Err(input_error("Usage: rat <PARAMS> [FILE]"));
     }
     // remove the first arg (program name)
     args.remove(0);
@@ -90,7 +76,7 @@ fn apply_args(concatenated_files: &String, args: &Vec<String>) -> Result<String,
                 's' => remove_empty_lines(&mut lines),
                 'n' => add_line_numbers(&mut lines),
                 'E' => add_line_ends(&mut lines),
-                _ => return param_error!(),
+                _ => return Err(input_error("Error: invalid parameters")),
             }
         }
     }
@@ -115,8 +101,6 @@ fn main() -> result::Result<(), Error> {
 
     // print
     println!("{final_string}");
-    println!("{file_names:?}");
-    println!("{args:?}");
 
     return Ok(());
 }
